@@ -1,0 +1,1 @@
+SELECT @@SERVERNAME AS ServerName, SERVERPROPERTY('ProductVersion') AS SQLVersion, SERVERPROPERTY('ProductLevel') AS ProductLevel, SERVERPROPERTY('Edition') AS Edition, SERVERPROPERTY('EngineEdition') AS EngineEdition;

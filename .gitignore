@@ -1,0 +1,12 @@
+# Never publish generated large datasets, secrets, or local DB files
+.env
+.env.*
+*.bak
+*.mdf
+*.ldf
+*.csv
+*.parquet
+*.zip
+__pycache__/
+.vscode/
+!data/README.md
