@@ -1,22 +1,22 @@
 # 06_etl
 
-Planned phase. 
+# ETL Batch Tracking Table (`etl_batch_log`)
 
-Create the ETL Batch Tracking Table
+## 📋 Overview
+**Current Phase:** Planned  
+**Objective:** Create a centralized logging table to track every data ingestion batch across our ETL pipelines.
 
-What are we doing?
+### Why are we doing this?
+When ingesting high-volume datasets (such as **10 million+ sales records**), pipeline visibility is critical. Without structured batch logging, silent data drops and partial loads become impossible to diagnose. 
 
-We're creating a table to track every data ingestion batch.
+This table answers six essential operational questions for every run:
+1. **Identification:** Which batch was executed?
+2. **Timing:** When did it start and finish?
+3. **Throughput:** How many records were processed?
+4. **Data Quality:** How many records failed or were quarantined?
+5. **Outcome:** Was the batch successful?
+6. **Diagnostics:** What specific error occurred if it failed?
 
-Why are we doing this?
+Tracking these metrics enables reliable **monitoring**, rapid **troubleshooting**, and safe **restartability** for failed loads.
 
-When we ingest 10 million sales records, we need to know:
-
-Which batch was executed?
-When did it start and finish?
-How many records were processed?
-How many records failed?
-Was the batch successful?
-What error occurred?
-
-This information is essential for monitoring, troubleshooting, and restarting failed loads
+---
