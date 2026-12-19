@@ -1,0 +1,11 @@
+*****************************************************************************************
+This gives us the initial row count so we can later verify how many records were ingested.
+******************************************************************************************
+
+
+USE RetailDW;
+GO
+
+SELECT
+    COUNT_BIG(*) AS TotalRecords
+FROM bronze.Sales;
