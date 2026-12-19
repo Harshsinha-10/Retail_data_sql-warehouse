@@ -1,430 +1,243 @@
 # Retail Data Warehouse: Architecture Documentation
 
 **Project:** Enterprise Retail Sales Data Warehouse  
-**Database:** RetailDW  
-**Technology:** Microsoft SQL Server  
-**Architecture Pattern:** Medallion Architecture (Bronze, Silver, Gold)  
-**Data Modeling:** Kimball Dimensional Modeling  
-**Project Status:** Development in Progress
+**Database:** `RetailDW`  
+**Platform:** Microsoft SQL Server 17.0.1165.4, Express Edition (64-bit)  
+**Pattern:** Medallion Architecture (Bronze, Silver, Gold)  
+**Modeling:** Kimball-style dimensional modeling  
+**Status:** In development  
+**Document version:** 1.1
 
----
+> **Scope note:** The 26,105,000 records are a target, not an observed load. Source selection, ingestion, modeling, benchmarks and reporting are not yet completed.
 
-## 1. Architecture Overview
+## 1. Purpose and business problem
 
-### 1.1 Project Objective
+Retail operations produce sales, payment, customer, product, store, return and inventory records across different systems. Operational databases are designed for transaction processing, while business users need consistent historical analytics without affecting operational workloads.
 
-The objective of this project is to design and implement a scalable Retail Sales Data Warehouse using Microsoft SQL Server.
+The project will build a reproducible SQL Server warehouse to answer questions about monthly revenue, product profitability, customer behavior, regional performance, payment outcomes, returns and inventory movement. It is also a portfolio demonstration of ingestion, SQL transformation, dimensional modeling, data quality, operations and reporting.
 
-The warehouse will consolidate data from multiple retail business processes, including:
+**Success means:** a repeatable load, traceable source-to-report measures, accurate reconciliation, restart-safe failures, documented SQL and measured performance. Merely creating tables does not constitute completion.
 
-- Sales transactions
-- Customer information
-- Product information
-- Store information
-- Payment transactions
-- Inventory movements
-- Product returns
+## 2. Logical and physical architecture
 
-The target dataset contains approximately **26.1 million source records**.
+### 2.1 Data flow
 
-The project demonstrates how data engineers ingest, clean, transform, model, and analyze large datasets.
+1. **Sources:** licensed public retail CSVs, optional operational SQL feeds and clearly identified synthetic extensions.
+2. **Bronze:** preserve source fields and source delivery metadata with minimal business transformation.
+3. **Silver:** type conversion, standardization, validation, deterministic deduplication and reject quarantine.
+4. **Gold:** conformed dimensions, transaction-grain facts, SCD history and governed measures.
+5. **Reporting:** Power BI semantic model and dashboards reading Gold, not raw transaction files.
 
-### 1.2 Business Problem
+Cross-cutting controls: ETL audit, access permissions, lineage, monitoring, reconciliation, retries, backups and deployment.
 
-Retail companies generate large amounts of transactional data across different operational systems.
+### 2.2 Physical SQL Server implementation
 
-These systems are optimized for daily business operations rather than complex analytical queries.
-
-Common challenges include:
-
-1. Data stored across multiple systems.
-2. Duplicate or inconsistent records.
-3. Slow reporting queries.
-4. Difficulty analyzing historical data.
-5. Inconsistent business metrics.
-6. Challenges processing millions of records efficiently.
-
-### 1.3 Proposed Solution
-
-Implement a centralized Data Warehouse using the Medallion Architecture.
-
-The solution separates data processing into three primary layers:
-
-- **Bronze:** Raw data ingestion.
-- **Silver:** Data cleansing and transformation.
-- **Gold:** Business-ready dimensional data.
-
-An additional ETL control schema manages pipeline execution, monitoring, and error tracking.
-
----
-
-## 2. Architecture Design
-
-### 2.1 Data Flow
-
-The warehouse follows this processing sequence:
-
-1. Source systems provide transactional and master data.
-2. SQL Server ingests source records into the Bronze layer.
-3. The Silver layer validates, cleans, and standardizes records.
-4. The Gold layer organizes data into fact and dimension tables.
-5. Power BI consumes Gold-layer data for business reporting.
-
-### 2.2 Architecture Components
-
-| Component | Technology | Responsibility |
+| Schema | Role | Examples |
 |---|---|---|
-| Source systems | SQL / CSV | Provide business data |
-| Ingestion | SQL Server BULK INSERT | Load large datasets |
-| Bronze layer | SQL Server | Preserve source records |
-| Silver layer | SQL Server | Clean and validate data |
-| Gold layer | SQL Server | Store analytical models |
-| ETL control | SQL Server | Track pipeline execution |
-| Reporting | Power BI | Visualize business metrics |
-| Version control | GitHub | Maintain scripts and documentation |
+| `bronze` | Landing/raw records | `bronze.Sales` |
+| `silver` | Clean and validated data | `silver.Sales` (planned) |
+| `gold` | Dimensional warehouse | `gold.FactSales`, `gold.DimProduct` (planned) |
+| `etl` | Pipeline audit and control | `etl.BatchRun` |
 
----
+**Decision:** start with separate schemas in one database, `RetailDW`, for manageable development and cross-layer SQL transformations. Separate databases or platforms can be considered later for workload isolation. The older `raw`, `stg`, `dw` schema names, if present, are legacy setup artifacts and should not be used in new scripts.
 
-## 3. Bronze Layer Architecture
+### 2.3 Technology components
 
-### Purpose
+| Component | Initial technology | Why |
+|---|---|---|
+| Source | CSV and/or SQL | Reproducible retail data acquisition |
+| Ingestion | T-SQL `BULK INSERT` (to evaluate) | Bulk file loading into SQL Server |
+| Storage and transforms | SQL Server | Relational SQL, constraints, stored procedures |
+| Scheduling | SQL Server Agent where supported, otherwise external scheduler | Repeatable jobs; Express has feature limitations |
+| Analytics | Power BI | Semantic KPIs and visual reporting |
+| Versioning | GitHub | Reviewable scripts, docs and evidence |
 
-The Bronze layer stores ingested source data with minimal transformation.
+## 3. Data scope and provenance
 
-### Why is it required?
-
-Preserving source records allows data engineers to:
-
-- Investigate ingestion failures.
-- Reprocess historical data.
-- Compare source and transformed records.
-- Maintain data lineage.
-- Recover from transformation errors.
-
-### Planned Tables
-
-- bronze.Customers
-- bronze.Products
-- bronze.Stores
-- bronze.Sales
-- bronze.Payments
-- bronze.InventoryMovements
-- bronze.Returns
-
-### Ingestion Metadata
-
-Each ingestion process will track:
-
-- BatchID
-- SourceFileName
-- IngestionTimestamp
-- SourceSystem
-- LoadStatus
-- SourceRecordCount
-
-Metadata may be stored in separate audit tables rather than repeated in every business table.
-
-### Engineering Rules
-
-1. Preserve original source values.
-2. Record ingestion metadata.
-3. Avoid unnecessary transformations.
-4. Support ingestion retries.
-5. Track duplicate source deliveries.
-6. Preserve information required for replay.
-
----
-
-## 4. Silver Layer Architecture
-
-### Purpose
-
-The Silver layer contains cleaned, validated, and standardized business data.
-
-### Transformations
-
-The Silver layer will perform:
-
-1. Data type conversion.
-2. NULL validation.
-3. Duplicate detection.
-4. Date standardization.
-5. Business-rule validation.
-6. Invalid-record quarantine.
-7. Source-key standardization.
-8. Data quality checks.
-
-### Example
-
-Suppose the Bronze layer contains two records with the same sales transaction identifier.
-
-The Silver layer must apply a documented deduplication rule to determine which record is valid.
-
-Rejected or conflicting records will be preserved for investigation rather than silently discarded.
-
-### Engineering Rules
-
-- Use deterministic transformation rules.
-- Maintain source-to-target mappings.
-- Preserve data lineage.
-- Support repeatable processing.
-- Track rejected records and reasons.
-
----
-
-## 5. Gold Layer Architecture
-
-### Purpose
-
-The Gold layer contains business-ready analytical data organized using dimensional modeling.
-
-### Modeling Approach
-
-We will implement a Star Schema.
-
-### Dimension Tables
-
-- gold.DimCustomer
-- gold.DimProduct
-- gold.DimStore
-- gold.DimDate
-
-### Fact Tables
-
-- gold.FactSales
-- gold.FactPayments
-- gold.FactReturns
-- gold.FactInventoryMovement
-
-### FactSales Grain
-
-Each FactSales record represents one unique sales order line.
-
-This grain is defined before creating the fact table to prevent incorrect aggregations.
-
-### Historical Data
-
-Selected dimensions will use Slowly Changing Dimension Type 2 to preserve historical attribute changes.
-
-### Engineering Rules
-
-1. Define the grain of every fact table.
-2. Use surrogate keys for dimensions.
-3. Maintain source business keys.
-4. Define referential integrity rules.
-5. Prevent duplicate business events.
-6. Handle unknown and late-arriving dimension members.
-7. Preserve required historical information.
-8. Document all business measures.
-
----
-
-## 6. Large-Scale Data Ingestion
-
-### Planned Data Volume
-
-| Source | Target Records |
+| Entity | Target source rows |
 |---|---:|
 | Customers | 500,000 |
 | Products | 100,000 |
 | Stores | 5,000 |
 | Sales | 10,000,000 |
 | Payments | 10,000,000 |
-| Inventory | 5,000,000 |
+| Inventory movements | 5,000,000 |
 | Returns | 500,000 |
-| **Total** | **26,105,000** |
+| **Total target** | **26,105,000** |
 
-These are planned volumes, not completed ingestion results.
+These targets do not imply all rows will fit in SQL Server Express or that the source dataset has already been obtained. Before loading, record the dataset publisher, URL, license, acquisition date, original row counts, column definitions and synthetic expansion method (if any). Never present synthetic records as real transactions. Do not commit millions of rows or restricted customer information to GitHub.
 
-### Ingestion Strategy
+## 4. Bronze layer
 
-The initial implementation will evaluate SQL Server BULK INSERT for high-volume loading.
+### 4.1 Purpose
 
-We will compare different batch sizes and measure:
+Bronze preserves ingested source values for replay, source-to-target comparison and debugging. Business attributes are initially stored as `VARCHAR` to retain malformed values for Silver validation. This is a deliberate initial design, subject to source profiling and storage benchmarking.
 
-- Total ingestion time
-- Rows processed per second
-- CPU utilization
-- Disk consumption
-- Transaction log growth
-- Failed and rejected records
+### 4.2 Current table: `bronze.Sales`
 
-### Incremental Processing
+**Grain:** one ingested source row, including possible duplicate deliveries. This differs from Gold's one *unique business order line* grain.
 
-After the initial full load, incremental ingestion will process newly created and modified records.
-
-Watermarks or Change Data Capture will be evaluated based on source-system capabilities.
-
-### Failure Recovery
-
-Failed batches must be restartable without creating duplicate warehouse records.
-
----
-
-## 7. SQL Server Environment
-
-### Environment Verification
-
-| Property | Observed Value |
+| Column(s) | Role |
 |---|---|
-| Database | RetailDW |
-| SQL Server Version | 17.0.1165.4 |
-| Edition | Express Edition (64-bit) |
-| Product Level | RTM |
-| Initial Data File Size | 8 MB |
-| Initial Log File Size | 8 MB |
-| Initial Total Allocation | 16 MB |
-| Available C: Drive Space | 98,308 MB (approximately 96 GiB) |
+| `BronzeSalesID` | `BIGINT IDENTITY` technical primary key |
+| `OrderID`, `OrderLineID`, `OrderDate` | Source order identifiers and date text |
+| `CustomerID`, `ProductID`, `StoreID` | Source business keys |
+| `Quantity`, `UnitPrice`, `DiscountAmount`, `TotalAmount` | Source numeric values preserved as text |
+| `SourceFileName`, `BatchID` | Ingestion lineage |
+| `IngestionTimestamp` | UTC landing timestamp |
 
-### Environment Considerations
+**Current status:** User reported successful creation; record count has not yet been shared. The table definition is a first iteration, not yet validated against a selected source file. For production-ready bulk ingestion, explicitly design how file columns map to metadata columns (e.g., format file, staging import, or controlled post-load update). Do not assume a source CSV can directly populate identity and metadata fields without mapping.
 
-SQL Server Express has database-size and resource restrictions.
+### 4.3 Planned Bronze objects
 
-Although the machine has approximately 96 GiB of available disk space, the current SQL Server edition may limit the full-scale implementation.
+`bronze.Customers`, `bronze.Products`, `bronze.Stores`, `bronze.Payments`, `bronze.InventoryMovements`, `bronze.Returns`.
 
-**Architecture Decision:** Continue initial development using Express Edition and consider Developer Edition for large-scale nonproduction testing.
+### 4.4 Rules
 
----
+- Preserve source values and original source identifiers.
+- Record file identity, source system, batch and ingestion time.
+- Avoid silent overwrites and silent loss of rejected source rows.
+- Design duplicate-delivery detection and source-file replay before production ingestion.
+- Define file encoding, quoting, delimiters, headers and schema evolution behavior.
 
-## 8. Data Quality Architecture
+## 5. Silver layer
 
-The warehouse will implement validation at multiple stages.
+Silver converts raw strings into appropriate types, standardizes dates and identifiers, validates amounts, and applies documented deduplication rules. Invalid records go to an auditable reject table with error reason and source lineage. A duplicate source delivery must not be confused with two legitimate order lines.
 
-### Bronze Validation
+**Planned validations:** required business keys, date parsing, numeric conversion, quantity/amount rules, source uniqueness, valid reference codes, currency and time-zone consistency. Every transformation will have a source-to-target mapping and a corresponding test.
 
-- File availability
-- File format
-- Record counts
-- Batch metadata
-- Ingestion status
+## 6. Gold dimensional warehouse
 
-### Silver Validation
+### 6.1 Bus matrix and grain
 
-- NULL checks
-- Duplicate checks
-- Data type checks
-- Invalid dates
-- Invalid monetary values
-- Business-rule violations
+| Business process | Planned fact | Grain |
+|---|---|---|
+| Sales | `gold.FactSales` | One unique source order line |
+| Payments | `gold.FactPayments` | One source payment event |
+| Returns | `gold.FactReturns` | One return line/event, to confirm with source |
+| Inventory | `gold.FactInventoryMovement` | One stock movement event |
 
-### Gold Validation
+Do not join facts directly on nonunique dimensions when this multiplies measures. Use conformed dimensions or preaggregated measures at compatible grains.
 
-- Primary-key uniqueness
-- Foreign-key integrity
-- Fact-table grain validation
-- Historical dimension consistency
-- Financial reconciliation
-- KPI consistency
+### 6.2 Dimensions
 
----
+- `gold.DimDate`: calendar day, month, quarter, year and fiscal attributes if required.
+- `gold.DimCustomer`: surrogate key, business key and selected customer attributes.
+- `gold.DimProduct`: surrogate key, product business key, category and brand.
+- `gold.DimStore`: surrogate key, store identifier and geographic hierarchy.
 
-## 9. Security Architecture
+**FactSales measures (proposed):** quantity, gross amount, discount, net sales and cost. Define treatment of tax, returns, cancellations, shipping, currency and cost timing before approving revenue or profit KPIs.
 
-The warehouse will follow least-privilege access principles.
+### 6.3 Slowly changing dimensions
 
-Planned controls include:
+| Type | Behavior | Example |
+|---|---|---|
+| 0 | Preserve original attribute | Original registration date |
+| 1 | Overwrite correction | Correct misspelled name |
+| 2 | Insert new historical version | Customer region change |
 
-- Role-based database permissions.
-- Restricted access to customer information.
-- Secure management of credentials.
-- Protection of sensitive data.
-- Separation of development and production environments.
-- Sanitized data and screenshots in GitHub.
+Type 2 rows will use a surrogate key, source business key, `EffectiveFrom`, `EffectiveTo` and `IsCurrent`. For a given business key, effective periods must not overlap, and only one row may be current. Facts must resolve the dimension version valid at the transaction event time. Document handling for unknown and late-arriving dimension members.
 
----
+## 7. Source-to-target mapping and lineage
 
-## 10. Monitoring and Error Handling
+`docs/source-to-target.md` will specify source field, target field, source and target types, transformation expression, validation rule, null policy, reject reason and test reference. Its entries remain drafts until the real dataset is selected.
 
-The ETL control schema will maintain information about pipeline execution.
+**Lineage chain:** source system/file -> Bronze row and batch -> Silver validated row or rejection -> Gold business event -> Power BI KPI.
 
-### Planned Monitoring Fields
+Preserve enough keys and batch identifiers to trace Gold facts to source inputs. Maintain file hashes and load manifests when implemented; do not claim they are already captured by the current table.
 
-- BatchID
-- PipelineName
-- StartTime
-- EndTime
-- ExecutionStatus
-- RecordsRead
-- RecordsInserted
-- RecordsRejected
-- ErrorMessage
+## 8. Ingestion, incremental processing and recovery
 
-### Monitoring Objectives
+### 8.1 Full load
 
-1. Identify failed batches.
-2. Track processing duration.
-3. Measure ingestion throughput.
-4. Detect unexpected record counts.
-5. Support troubleshooting and recovery.
+Start with a file manifest and source profiling. Test 100,000, 1,000,000 and 10,000,000 sales rows as the environment permits. Compare batch sizes rather than assuming 100,000 is optimal. Measure rows/sec, duration, rejects, disk, CPU and transaction-log growth. Ensure the SQL Server service account can read the input files.
 
----
+### 8.2 Incremental loads
 
-## 11. Performance Optimization
+Evaluate source update timestamps, watermarks or CDC where supported. Watermarks advance **only after** data and reconciliation are committed successfully. Handle late arrivals, corrections and backfills without duplicate business facts.
 
-Performance improvements will be selected based on testing and observed query execution plans.
+### 8.3 Failure recovery
 
-Areas to evaluate include:
+1. Identify failed batch and source manifest entry.
+2. Inspect error and rejected rows.
+3. Correct the underlying issue.
+4. Replay safely using deterministic business keys and batch state.
+5. Verify counts, duplicates and financial totals.
+6. Mark successful only after validation.
 
-- Bulk ingestion.
-- Batch-size optimization.
-- Appropriate indexing.
-- Columnstore indexes.
-- Table partitioning.
-- Query execution plans.
-- Statistics maintenance.
-- Incremental processing.
+**Design goal:** idempotent processing, including a forced mid-load interruption and rerun test.
 
-Performance results will be recorded in the `benchmarks` directory.
+## 9. ETL control and monitoring
 
----
+**Implemented table:** `etl.BatchRun` (creation and 10 column data types confirmed by user).
 
-## 12. Architecture Decisions
-
-| Decision | Reason |
+| Column | Meaning |
 |---|---|
-| SQL Server | Learn and implement SQL-based warehouse engineering |
-| Medallion Architecture | Separate ingestion, cleansing, and analytical processing |
-| Star Schema | Support efficient business reporting |
-| Surrogate Keys | Support dimensional relationships and historical versions |
-| SCD Type 2 | Preserve selected historical attribute changes |
-| Bulk Ingestion | Evaluate efficient processing of large datasets |
-| Incremental Loading | Avoid unnecessary full reloads |
-| ETL Monitoring | Support troubleshooting and recovery |
-| GitHub Documentation | Make the project reproducible and reviewable |
+| `BatchID` | Unique execution identifier |
+| `PipelineName`, `SourceFileName` | Workload and input |
+| `StartTime`, `EndTime` | UTC execution window |
+| `ExecutionStatus` | Current run status |
+| `RecordsRead`, `RecordsInserted`, `RecordsRejected` | Processing counts |
+| `ErrorMessage` | Failure details |
 
----
+The existing table supports basic auditing. **Not yet implemented:** row-level reject store, file hashes, watermark table, retry count, alerts and orchestration. Define valid status transitions and enforce reconciliation before marking success.
 
-## 13. Current Implementation Status
+## 10. Data quality and reconciliation
 
-| Component | Status |
+| Layer | Checks |
 |---|---|
-| SQL Server environment verification | Completed |
-| RetailDW database creation | Completed |
-| Bronze, Silver, Gold, and ETL schemas | Reported completed |
-| Storage assessment | Completed |
-| Source dataset selection | Pending |
-| Bronze table implementation | Pending |
-| Silver transformations | Pending |
-| Gold dimensional modeling | Pending |
-| Bulk ingestion | Pending |
-| Incremental ETL | Pending |
-| Power BI reporting | Pending |
+| Bronze | Input files, headers, counts, ingestion status, batch metadata |
+| Silver | Type conversion, nulls, duplicates, date and amount rules, rejects |
+| Gold | Unique grain, dimension relationships, SCD ranges, source-to-target financial reconciliation |
 
----
+Store actual results in `tests/` and `benchmarks/`. Acceptance thresholds for freshness, error rates and financial reconciliation require agreement before production-like runs.
 
-## 14. Expected Project Outcome
+## 11. Security and governance
 
-The completed project should demonstrate the ability to:
+Use least-privilege SQL roles, separate service identities, protected credentials, restricted customer attributes and retention rules. Never publish sensitive hostnames, source records or secrets in screenshots. Maintain dataset licenses, source ownership and lineage. Define backups and restore objectives before treating the pipeline as operational.
 
-- Design an enterprise-style SQL Data Warehouse.
-- Process millions of source records.
-- Implement Medallion Architecture.
-- Build dimensional data models.
-- Develop reliable ETL pipelines.
-- Implement historical data tracking.
-- Validate data accuracy.
-- Monitor and optimize pipeline performance.
-- Produce analytical reports.
-- Maintain professional engineering documentation.
+## 12. Performance and capacity
 
-**Note:** The architecture describes the intended solution. Implementation, testing, and performance results will be documented as development progresses.
+**Observed environment:** SQL Server 17.0.1165.4, Express Edition (64-bit); initial `RetailDW` data file 8 MB, log file 8 MB; C: free space reported as 98,308 MB (approximately 96 GiB). A data-file setting of `UNLIMITED` does **not** override edition limits. The empty result from `sys.dm_os_volume_stats` did not establish disk capacity; `xp_fixeddrives` supplied the free-space reading.
+
+**Decision:** develop initial schema on Express, but evaluate Developer Edition for full-scale nonproduction loading. Verify edition-specific database-size, CPU and memory restrictions before attempting the 26.1M-row target. Test indexes, statistics, columnstore and partitioning only where supported and justified by actual query plans and benchmark measurements. SQL Server Agent availability must also be checked before choosing scheduling technology.
+
+## 13. Architecture decisions
+
+| Decision | Reason | Trade-off / status |
+|---|---|---|
+| SQL Server | Hands-on T-SQL warehouse development | Express capacity constraints; active |
+| One DB, four schemas | Simple separation of responsibilities | Limited isolation; active |
+| Bronze/Silver/Gold | Replay, validation and analytics separated | More storage and ETL work; active |
+| Star schema | Clear analytical grains and conformed dimensions | Requires careful SCD lookups; planned |
+| Type 2 history | Accurate historical attributes | More dimension versions; planned |
+| Bulk ingestion | High-volume file loading | Requires mapping and throughput testing; planned |
+| ETL audit | Troubleshooting and recovery | Control metadata needs expansion; partially implemented |
+| GitHub | Reproducible evidence and review | Must exclude private/large datasets; active |
+
+## 14. Current implementation status
+
+| Component | Status / evidence |
+|---|---|
+| SQL Server environment | Version and edition returned by user |
+| `RetailDW` database | Creation reported successful |
+| `bronze`, `silver`, `gold`, `etl` schemas | Creation reported successful |
+| Initial file sizes and free disk space | Values returned by user |
+| `etl.BatchRun` | Created; 10 column data types verified |
+| `bronze.Sales` | Created successfully; record count not yet confirmed |
+| Dataset acquisition | Pending |
+| Bulk ingestion and benchmarks | Pending |
+| Silver transforms and rejects | Pending |
+| Gold dimensions/facts and SCD | Pending |
+| Incremental orchestration and recovery | Pending |
+| Power BI reports | Pending |
+
+## 15. GitHub documentation and next milestone
+
+- `README.md`: purpose, quick start, architecture summary, provenance and actual results.
+- `docs/`: requirements, architecture, model, source-to-target, KPI dictionary, runbook, decisions and tests.
+- `sql/`: setup, Bronze, Silver, Gold, ETL, validation, reporting and security scripts. Keep filenames and schema names consistent.
+- `data/`: provenance instructions and sanitized fixtures, not the full multi-million-row datasets.
+- `scripts/`, `tests/`, `benchmarks/`: repeatable generation/loading, assertions and measured performance evidence.
+
+**Next verified milestone:** run `SELECT COUNT_BIG(*) AS TotalRecords FROM bronze.Sales;` and record the result. Then select and profile a real source dataset before finalizing CSV mappings and implementing bulk ingestion.
